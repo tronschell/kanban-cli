@@ -76,7 +76,7 @@ async function help(args: Args): Promise<void> {
     return;
   }
 
-  print('kanban - drive a Kanban Thing board from the terminal');
+  print('kanban - drive a KanbanThing board from the terminal');
   print();
   print('Usage: kanban <command> [args] [flags]');
   print();

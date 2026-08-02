@@ -1,14 +1,24 @@
 # kanbanthing
 
-Drive a [Kanban Thing](https://kanbanthing.com) board from your terminal — for humans, and for AI agents that need a shared task board.
+Drive a [KanbanThing](https://www.kanbanthing.com) board from your terminal — for humans, and for AI agents that need a shared task board.
 
 Zero runtime dependencies. It talks straight to the product's existing Postgres RPC endpoints over `fetch`.
 
 ## Install
 
+Not on npm yet. Once published:
+
 ```sh
 npm i -g kanbanthing     # installs the `kanban` binary
 npx kanbanthing board    # or run it without installing
+```
+
+Until then, run it from a clone:
+
+```sh
+git clone https://github.com/tronschell/kanban-cli.git
+cd kanban-cli && npm install && npm run build
+node dist/cli.js help
 ```
 
 Requires Node 20 or newer.
@@ -109,7 +119,7 @@ See [AGENTS.md](AGENTS.md) for the response shapes and non-interactive recipes.
 
 Read this before putting anything sensitive on a board.
 
-- **The board id is the capability.** Kanban Thing has no user accounts. Anyone holding a board's uuid can read and write it unless the board has a password. Treat board ids like secrets.
+- **The board id is the capability.** KanbanThing has no user accounts. Anyone holding a board's uuid can read and write it unless the board has a password. Treat board ids like secrets.
 - **A board password is checked server-side against a bcrypt hash**, which means the client must send the plaintext on every call. The CLI therefore stores your password **in plaintext** in `~/.kanban/config.json` — the same tradeoff the web app makes with `localStorage`. If that is not acceptable, omit `--password`, leave nothing stored, and pass `KANBAN_PASSWORD` per invocation instead.
 - The config directory is created with mode `0o700` and the file with `0o600`. Those modes are no-ops on Windows; on Windows the file is protected only by your user profile's ACL.
 - The CLI never prints your stored password or the Supabase anon key. The anon key is public by design — it already ships to every browser that loads the site.
