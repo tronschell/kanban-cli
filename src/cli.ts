@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import { parseArgs, type Args } from './args.js';
+import { CliError, EXIT, bold, configureOutput, dim, isJsonMode, print, printJson, warn } from './output.js';
+import { notifyIfOutdated } from './update.js';
+import { boards, login, logout, use } from './commands/auth.js';
+import { board, create, password, remove, rename } from './commands/board.js';
+import { add, edit, ls, mv, rm } from './commands/cards.js';
+import { column, columns } from './commands/columns.js';
+import { share } from './commands/share.js';
+
+const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string })
+  .version;
+
+type Command = { run: (args: Args) => Promise<void>; usage: string; summary: string };
+
+const COMMANDS: Record<string, Command> = {
+  login: {
+    run: login,
+    usage: 'login <board-id|board-url> [--alias <name>] [--password <pw>]',
+    summary: 'Save a board so later commands can use it.',
+  },
+  logout: { run: logout, usage: 'logout [alias]', summary: 'Forget a saved board (defaults to the current one).' },
+  boards: { run: boards, usage: 'boards', summary: 'List saved boards, marking the current one.' },
+  use: { run: use, usage: 'use <alias>', summary: 'Make a saved board the current one.' },
+  create: {
+    run: create,
+    usage: 'create <name> [--columns "To Do,Doing,Done"] [--days 60] [--password <pw>] [--alias <name>]',
+    summary: 'Create a board and save it. Boards expire after --days (1-60).',
+  },
+  board: { run: board, usage: 'board', summary: 'Show the current board: name, expiry, columns and card counts.' },
+  ls: {
+    run: ls,
+    usage: 'ls [--column <name>] [--all]',
+    summary: 'List cards grouped by column. --all also shows empty columns.',
+  },
+  add: {
+    run: add,
+    usage: 'add <title> [--column <name>] [--desc <text>] [--due <date>] [--color <hex>]',
+    summary: 'Append a card to a column (default: the first column after Backlog).',
+  },
+  mv: { run: mv, usage: 'mv <card> <column> [--position <n>]', summary: 'Move a card to another column.' },
+  edit: {
+    run: edit,
+    usage: 'edit <card> [--title <t>] [--desc <d>] [--due <date>] [--color <c>]',
+    summary: 'Change a card. Pass an empty value to clear a field.',
+  },
+  rm: { run: rm, usage: 'rm <card>', summary: 'Delete a card.' },
+  columns: { run: columns, usage: 'columns', summary: 'List columns with card counts.' },
+  column: {
+    run: column,
+    usage: 'column add <name> [--position <n>] | column rename <name> <new> | column rm <name>',
+    summary: 'Manage columns. Removing a column also deletes its cards.',
+  },
+  rename: { run: rename, usage: 'rename <name>', summary: 'Rename the board.' },
+  password: { run: password, usage: 'password [--set <pw>] [--remove]', summary: 'Set or remove the board password.' },
+  share: { run: share, usage: 'share [--revoke]', summary: 'Print or rotate the read-only share link.' },
+  delete: { run: remove, usage: 'delete [--yes]', summary: 'Permanently delete the board.' },
+  version: { run: version, usage: 'version', summary: 'Print the installed version.' },
+  help: { run: help, usage: 'help [command]', summary: 'Show this help, or help for one command.' },
+};
+
+async function version(): Promise<void> {
+  if (isJsonMode()) return printJson({ version: VERSION });
+  print(VERSION);
+}
+
+async function help(args: Args): Promise<void> {
+  const name = args.positional[1];
+  if (name) {
+    const command = COMMANDS[name];
+    if (!command) throw new CliError('usage', `Unknown command '${name}'.`, EXIT.usage);
+    print(`Usage: kanban ${command.usage}`);
+    print();
+    print(`  ${command.summary}`);
+    return;
+  }
+
+  print('kanban - drive a Kanban Thing board from the terminal');
+  print();
+  print('Usage: kanban <command> [args] [flags]');
+  print();
+  print(bold('Commands'));
+  for (const command of Object.values(COMMANDS)) print(`  ${command.usage}`);
+  print();
+  print(bold('Global flags'));
+  print('  --json              print one JSON object to stdout and nothing else');
+  print('  --board <ref>       target a saved alias or a board uuid');
+  print('  --no-color          disable ANSI colour');
+  print('  --help, --version');
+  print();
+  print(bold('Environment'));
+  print('  KANBAN_BOARD, KANBAN_PASSWORD, KANBAN_CONFIG_DIR, KANBAN_NO_UPDATE_CHECK');
+  print('  KANBAN_SUPABASE_URL, KANBAN_SUPABASE_ANON_KEY (self-hosting)');
+  print();
+  print(dim('Docs: https://github.com/tronschell/kanban-cli'));
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  configureOutput(argv.includes('--json'), argv.includes('--no-color'));
+
+  const args = parseArgs(argv);
+  const name = args.positional[0];
+
+  if (!name) return args.flags.version === true ? version() : help(args);
+
+  const command = COMMANDS[name];
+  if (!command) throw new CliError('usage', `Unknown command '${name}'. Run \`kanban help\`.`, EXIT.usage);
+  if (args.flags.help === true) return help({ positional: ['help', name], flags: {} });
+
+  await command.run(args);
+}
+
+try {
+  await main();
+  await notifyIfOutdated(VERSION);
+} catch (thrown) {
+  const error =
+    thrown instanceof CliError
+      ? thrown
+      : new CliError('internal', thrown instanceof Error ? thrown.message : String(thrown), EXIT.runtime);
+  if (isJsonMode()) process.stderr.write(JSON.stringify({ error: { code: error.code, message: error.message } }) + '\n');
+  else warn(error.message);
+  process.exitCode = error.exitCode;
+}

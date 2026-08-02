@@ -1,0 +1,43 @@
+{
+  "name": "kanbanthing",
+  "version": "0.1.0",
+  "description": "Terminal client for Kanban Thing boards, built for AI agents and humans.",
+  "type": "module",
+  "bin": {
+    "kanban": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "kanban",
+    "cli",
+    "agent",
+    "board",
+    "todo"
+  ],
+  "author": "Tron Schell",
+  "license": "MIT",
+  "homepage": "https://kanbanthing.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tronschell/kanban-cli"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  }
+}

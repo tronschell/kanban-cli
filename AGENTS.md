@@ -1,0 +1,144 @@
+# kanban CLI for agents
+
+`npm i -g kanbanthing` provides the `kanban` binary. Every command accepts `--json`, which prints exactly one JSON object to stdout and nothing else. All diagnostics, prompts and update notices go to stderr. Always pass `--json`.
+
+## Non-interactive auth
+
+There are no accounts. A board's uuid is the write capability; a password is an optional extra gate.
+
+```sh
+export KANBAN_BOARD="b77d8a21-d09a-44f8-950c-a557e830ceea"   # alias or uuid
+export KANBAN_PASSWORD="s3cret"                              # omit if the board has none
+kanban ls --json
+```
+
+Both env vars override anything saved on disk, so an agent never needs `kanban login`, never writes to `~/.kanban`, and never hits a prompt. `--board <alias|uuid>` does the same per command.
+
+If a board needs a password and none is supplied, the CLI exits `3` rather than prompting when stdin is not a TTY. `kanban delete` exits `2` rather than prompting when stdin is not a TTY and `--yes` is absent.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | success |
+| 1 | runtime / network error |
+| 2 | usage error — bad flags, ambiguous card or column match, refused confirmation |
+| 3 | wrong or missing board password |
+| 4 | board, card or column not found |
+
+Errors in `--json` mode print to **stderr**:
+
+```json
+{"error":{"code":"wrong_password","message":"Wrong password for this board. Pass --password or set KANBAN_PASSWORD."}}
+```
+
+Codes you will see: `network`, `rpc_failed`, `rpc_status`, `usage`, `ambiguous`, `bad_date`, `no_board`, `not_found`, `card_not_found`, `column_not_found`, `wrong_password`, `password_required`, `confirm_required`, `cancelled`.
+
+## `--json` response shapes
+
+```jsonc
+// kanban create <name>
+{"id":"<uuid>","name":"CLI smoke test","alias":"cli-smoke-test","url":"https://kanbanthing.com/board?id=<uuid>","columns":["Backlog","To Do","Doing","Done"]}
+
+// kanban login <id|url>
+{"ok":true,"alias":"smoke","id":"<uuid>","name":"CLI smoke test","url":"https://kanbanthing.com/board?id=<uuid>"}
+
+// kanban boards
+{"boards":[{"alias":"smoke","id":"<uuid>","current":true,"hasPassword":false}],"current":"smoke"}
+
+// kanban use <alias>              {"ok":true,"current":"smoke","id":"<uuid>"}
+// kanban logout [alias]           {"ok":true,"alias":"smoke"}
+
+// kanban board
+{"id":"<uuid>","name":"CLI smoke test","createdAt":"2026-08-02T15:12:32.827251+00:00",
+ "expiresAt":"2026-10-01T15:12:32.827251+00:00","requiresPassword":false,
+ "url":"https://kanbanthing.com/board?id=<uuid>","cardCount":2,
+ "columns":[{"id":"<uuid>","name":"Backlog","position":-1,"cardCount":0}]}
+
+// kanban ls [--column <name>] [--all]
+{"cards":[{"id":"<uuid>","column_id":"<uuid>","title":"Write the README","description":null,
+           "color":null,"due_date":"2026-08-05T00:00:00+00:00","position":0,
+           "created_at":"2026-08-02T15:12:51.655568+00:00","column":"To Do"}]}
+
+// kanban add | kanban mv | kanban edit
+{"ok":true,"card":{"id":"<uuid>","column_id":"<uuid>","title":"Ship v0.1.0","description":"publish to npm",
+                   "color":"#ff8800","due_date":null,"position":0,"column":"Done"}}
+
+// kanban rm <card>                {"ok":true,"id":"<uuid>"}
+// kanban columns                  {"columns":[{"id":"<uuid>","name":"To Do","position":0,"cardCount":1}]}
+// kanban column add|rename        {"ok":true,"column":{"id":"<uuid>","name":"In Review","position":1}}
+// kanban column rm <name>         {"ok":true,"id":"<uuid>"}
+// kanban rename <name>            {"ok":true,"id":"<uuid>","name":"New name"}
+// kanban password --set|--remove  {"ok":true,"id":"<uuid>","requiresPassword":true}
+// kanban share                    {"token":"<uuid>","url":"https://kanbanthing.com/board?view=<uuid>"}
+// kanban share --revoke           {"ok":true,"revoked":true}
+// kanban delete --yes             {"ok":true,"id":"<uuid>"}
+// kanban version                  {"version":"0.1.0"}
+```
+
+`ls` card objects are raw database rows plus a `column` name. Key order is not stable; read by key.
+
+## Referring to cards and columns
+
+- Card: full uuid, uuid prefix of 4+ characters, or exact case-insensitive title. Ambiguity is exit `2` with the candidates in the message — prefer uuids from a previous `ls --json`.
+- Column: exact case-insensitive name, else a unique case-insensitive prefix.
+- `--due`: `2026-08-14`, a full ISO timestamp, `today`, `tomorrow`, `+3d`, `+2w`.
+
+## Recipes
+
+**Create a board and seed columns**
+
+```sh
+BOARD=$(kanban create "Agent run $(date +%F)" --columns "To Do,Doing,Done" --days 7 --json | jq -r .id)
+export KANBAN_BOARD="$BOARD"
+```
+
+**Seed several cards**
+
+```sh
+for title in "Read the spec" "Write the patch" "Run the tests"; do
+  kanban add "$title" --column "To Do" --json > /dev/null
+done
+```
+
+**List open work as JSON**
+
+```sh
+kanban ls --json | jq '[.cards[] | select(.column != "Done") | {id, title, column, due_date}]'
+```
+
+**Add a card with a description and due date**
+
+```sh
+kanban add "Cut the release" --column Doing --desc "tag, build, publish" --due +2d --json
+```
+
+**Move a card to Done by id**
+
+```sh
+ID=$(kanban ls --column Doing --json | jq -r '.cards[0].id')
+kanban mv "$ID" Done --json
+```
+
+**Export the whole board**
+
+```sh
+jq -n --argjson board "$(kanban board --json)" --argjson cards "$(kanban ls --all --json)" \
+  '{board: $board, cards: $cards.cards}' > board-export.json
+```
+
+**Check a command succeeded**
+
+```sh
+if ! kanban add "New task" --json >/tmp/out.json 2>/tmp/err.json; then
+  jq -r '.error.code' /tmp/err.json   # e.g. wrong_password
+  exit 1
+fi
+```
+
+## Notes
+
+- The update check is suppressed under `--json` and whenever stdout is not a TTY, so it can never corrupt parsed output. `KANBAN_NO_UPDATE_CHECK=1` disables it outright.
+- Boards expire (1–60 days, set at create time) and are then deleted. Do not use one as durable storage.
+- `kanban column rm` deletes the column's cards too.
+- The board id grants write access to anyone who holds it. Do not paste board ids into shared logs.
