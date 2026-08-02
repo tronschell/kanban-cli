@@ -6,22 +6,20 @@ Zero runtime dependencies. It talks straight to the product's existing Postgres 
 
 ## Install
 
-Not on npm yet. Once published:
-
 ```sh
 npm i -g kanbanthing     # installs the `kanban` binary
 npx kanbanthing board    # or run it without installing
 ```
 
-Until then, run it from a clone:
+Requires Node 20 or newer.
+
+To work on the CLI itself:
 
 ```sh
 git clone https://github.com/tronschell/kanban-cli.git
 cd kanban-cli && npm install && npm run build
 node dist/cli.js help
 ```
-
-Requires Node 20 or newer.
 
 ## 60-second quickstart
 
